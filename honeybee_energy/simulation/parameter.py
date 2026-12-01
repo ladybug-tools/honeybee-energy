@@ -256,14 +256,20 @@ class SimulationParameter(object):
             identifier: Text string for to be used as a unique identifier for the
                 building object.
         """
-        values = (identifier, self.north_angle, self.terrain_type, '', '',
-                  self.shadow_calculation.solar_distribution)
-        comments = ('name',
+        loads_tol, temp_tol, max_warmup, min_warmup = \
+            self.simulation_control.building_fields()
+        values = [identifier, self.north_angle, self.terrain_type, loads_tol,
+                  temp_tol, self.shadow_calculation.solar_distribution]
+        comments = ['name',
                     'clockwise north axis',
                     'terrain',
                     'loads convergence tolerance',
                     'temperature convergence tolerance',
-                    'solar distribution')
+                    'solar distribution']
+        if max_warmup != '' or min_warmup != '':  # only write warmup days if set
+            values.extend([max_warmup, min_warmup])
+            comments.extend(['maximum number of warmup days',
+                             'minimum number of warmup days'])
         return generate_idf_string('Building', values, comments)
 
     def water_mains_idf(self):
@@ -420,10 +426,23 @@ class SimulationParameter(object):
             solar_dist = 'FullExteriorWithReflections'
         if bldg_str is not None:  # fields left off the end take EnergyPlus defaults
             bldg_prop = parse_idf_string(bldg_str)
-            bldg_prop.extend([''] * (6 - len(bldg_prop)))
+            bldg_prop.extend([''] * (8 - len(bldg_prop)))
             north_angle = float(bldg_prop[1]) if bldg_prop[1] != '' else 0
             terrain = bldg_prop[2].title() if bldg_prop[2] != '' else 'Suburbs'
             solar_dist = bldg_prop[5] if bldg_prop[5] != '' else 'FullExterior'
+            # warmup convergence limits are stored on the SimulationControl
+            warmup = (bldg_prop[3], bldg_prop[4], bldg_prop[6], bldg_prop[7])
+            if any(v != '' for v in warmup):
+                if sim_control is None:
+                    sim_control = SimulationControl()
+                if warmup[0] != '':
+                    sim_control.loads_convergence_tolerance = warmup[0]
+                if warmup[1] != '':
+                    sim_control.temperature_convergence_tolerance = warmup[1]
+                if warmup[2] != '':
+                    sim_control.maximum_warmup_days = warmup[2]
+                if warmup[3] != '':
+                    sim_control.minimum_warmup_days = warmup[3]
 
         # process the ShadowCalculation within the idf_string
         try:
