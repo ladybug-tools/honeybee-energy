@@ -211,3 +211,40 @@ def test_simulation_parameter_from_idf_site_location():
     for dday in rebuilt_sim_par.sizing_parameter:
         assert dday.location.latitude == location.latitude
         assert dday.location.longitude == location.longitude
+
+
+def test_simulation_parameter_warmup_limits():
+    """Test that warmup convergence limits are written to and read from the IDF."""
+    sim_par = SimulationParameter()
+    default_bldg = sim_par.building_idf()
+    assert 'warmup days' not in default_bldg
+
+    sim_par.simulation_control.loads_convergence_tolerance = 0.02
+    sim_par.simulation_control.temperature_convergence_tolerance = 0.2
+    sim_par.simulation_control.maximum_warmup_days = 50
+    sim_par.simulation_control.minimum_warmup_days = 6
+    bldg_str = sim_par.building_idf()
+    assert 'maximum number of warmup days' in bldg_str
+
+    idf_str = sim_par.to_idf()
+    rebuilt_sim_par = SimulationParameter.from_idf(idf_str)
+    sim_control = rebuilt_sim_par.simulation_control
+    assert sim_control.loads_convergence_tolerance == 0.02
+    assert sim_control.temperature_convergence_tolerance == 0.2
+    assert sim_control.maximum_warmup_days == 50
+    assert sim_control.minimum_warmup_days == 6
+    assert rebuilt_sim_par.building_idf() == bldg_str
+
+    # a Building object with only the warmup days and no SimulationControl
+    bldg_only = 'Building,\n  Imported,  !- Name\n  0,  !- North Axis\n' \
+        '  City,  !- Terrain\n  ,  !- Loads Tolerance\n  ,  !- Temp Tolerance\n' \
+        '  FullExterior,  !- Solar Distribution\n  40;  !- Max Warmup Days\n'
+    sim_par = SimulationParameter.from_idf(bldg_only)
+    assert sim_par.simulation_control.maximum_warmup_days == 40
+    assert sim_par.simulation_control.minimum_warmup_days is None
+    assert sim_par.simulation_control.loads_convergence_tolerance is None
+
+    # dictionary round trip
+    sim_par_dict = rebuilt_sim_par.to_dict()
+    new_sim_par = SimulationParameter.from_dict(sim_par_dict)
+    assert new_sim_par.simulation_control == rebuilt_sim_par.simulation_control

@@ -2,6 +2,8 @@
 """Simulation controls for which types of calculations to run."""
 from __future__ import division
 
+from honeybee.typing import float_in_range_excl_incl, int_positive
+
 from ..reader import parse_idf_string
 from ..writer import generate_idf_string
 
@@ -20,6 +22,21 @@ class SimulationControl(object):
             be run for the sizing periods. Default: False.
         run_for_run_periods: Boolean for whether the simulation should
             be run for the run periods. Default: True.
+        loads_convergence_tolerance: An optional number greater than 0 and less
+            than or equal to 0.5 for the fractional tolerance on zone loads that
+            determines when the warmup period has converged. If None, the
+            EnergyPlus default of 0.04 will be used. (Default: None).
+        temperature_convergence_tolerance: An optional number greater than 0 and
+            less than or equal to 0.5 for the tolerance on zone temperatures
+            in delta C that determines when the warmup period has converged.
+            If None, the EnergyPlus default of 0.4 will be used. (Default: None).
+        maximum_warmup_days: An optional positive integer for the maximum number
+            of warmup days that may be simulated before EnergyPlus gives up
+            on convergence. If None, the EnergyPlus default of 25
+            will be used. (Default: None).
+        minimum_warmup_days: An optional positive integer for the minimum number
+            of warmup days that are always simulated before checking convergence.
+            If None, the EnergyPlus default of 1 will be used. (Default: None).
 
     Properties:
         * do_zone_sizing
@@ -27,19 +44,33 @@ class SimulationControl(object):
         * do_plant_sizing
         * run_for_sizing_periods
         * run_for_run_periods
+        * loads_convergence_tolerance
+        * temperature_convergence_tolerance
+        * maximum_warmup_days
+        * minimum_warmup_days
     """
     __slots__ = ('_do_zone_sizing', '_do_system_sizing', '_do_plant_sizing',
-                 '_run_for_sizing_periods', '_run_for_run_periods')
+                 '_run_for_sizing_periods', '_run_for_run_periods',
+                 '_loads_convergence_tolerance', '_temperature_convergence_tolerance',
+                 '_maximum_warmup_days', '_minimum_warmup_days')
 
     def __init__(self, do_zone_sizing=True, do_system_sizing=True,
                  do_plant_sizing=True, run_for_sizing_periods=False,
-                 run_for_run_periods=True):
+                 run_for_run_periods=True, loads_convergence_tolerance=None,
+                 temperature_convergence_tolerance=None, maximum_warmup_days=None,
+                 minimum_warmup_days=None):
         """Initialize SimulationControl."""
         self.do_zone_sizing = do_zone_sizing
         self.do_system_sizing = do_system_sizing
         self.do_plant_sizing = do_plant_sizing
         self.run_for_sizing_periods = run_for_sizing_periods
         self.run_for_run_periods = run_for_run_periods
+        self.loads_convergence_tolerance = loads_convergence_tolerance
+        self.temperature_convergence_tolerance = temperature_convergence_tolerance
+        self._maximum_warmup_days = None  # set before checking minimum against it
+        self._minimum_warmup_days = None
+        self.maximum_warmup_days = maximum_warmup_days
+        self.minimum_warmup_days = minimum_warmup_days
 
     @property
     def do_zone_sizing(self):
@@ -86,6 +117,89 @@ class SimulationControl(object):
     def run_for_run_periods(self, value):
         self._run_for_run_periods = bool(value)
 
+    @property
+    def loads_convergence_tolerance(self):
+        """Get or set an optional number for the warmup loads convergence tolerance.
+
+        This is a fraction greater than 0 and less than or equal to 0.5.
+        None means the EnergyPlus default (0.04) is used.
+        """
+        return self._loads_convergence_tolerance
+
+    @loads_convergence_tolerance.setter
+    def loads_convergence_tolerance(self, value):
+        if value is not None:
+            value = float_in_range_excl_incl(
+                value, 0, 0.5, 'loads convergence tolerance')
+        self._loads_convergence_tolerance = value
+
+    @property
+    def temperature_convergence_tolerance(self):
+        """Get or set an optional number for the warmup temperature convergence tolerance.
+
+        This is in delta C, greater than 0 and less than or equal to 0.5.
+        None means the EnergyPlus default (0.4) is used.
+        """
+        return self._temperature_convergence_tolerance
+
+    @temperature_convergence_tolerance.setter
+    def temperature_convergence_tolerance(self, value):
+        if value is not None:
+            value = float_in_range_excl_incl(
+                value, 0, 0.5, 'temperature convergence tolerance')
+        self._temperature_convergence_tolerance = value
+
+    @property
+    def maximum_warmup_days(self):
+        """Get or set an optional integer for the maximum number of warmup days.
+
+        None means the EnergyPlus default (25) is used.
+        """
+        return self._maximum_warmup_days
+
+    @maximum_warmup_days.setter
+    def maximum_warmup_days(self, value):
+        if value is not None:
+            value = int_positive(value, 'maximum warmup days')
+            assert value > 0, 'Maximum warmup days must be greater than 0.'
+            if self._minimum_warmup_days is not None:
+                assert value >= self._minimum_warmup_days, 'Maximum warmup days ' \
+                    '({}) must be greater than or equal to minimum warmup days ' \
+                    '({}).'.format(value, self._minimum_warmup_days)
+        self._maximum_warmup_days = value
+
+    @property
+    def minimum_warmup_days(self):
+        """Get or set an optional integer for the minimum number of warmup days.
+
+        None means the EnergyPlus default (1) is used.
+        """
+        return self._minimum_warmup_days
+
+    @minimum_warmup_days.setter
+    def minimum_warmup_days(self, value):
+        if value is not None:
+            value = int_positive(value, 'minimum warmup days')
+            assert value > 0, 'Minimum warmup days must be greater than 0.'
+            if self._maximum_warmup_days is not None:
+                assert value <= self._maximum_warmup_days, 'Minimum warmup days ' \
+                    '({}) must be less than or equal to maximum warmup days ' \
+                    '({}).'.format(value, self._maximum_warmup_days)
+        self._minimum_warmup_days = value
+
+    def building_fields(self):
+        """Get the warmup convergence values for an EnergyPlus Building object.
+
+        Returns:
+            A tuple with four values for the Building object's loads convergence
+            tolerance, temperature convergence tolerance, maximum number of warmup
+            days and minimum number of warmup days. Unset values are empty strings
+            so that EnergyPlus uses its defaults.
+        """
+        return tuple('' if v is None else v for v in (
+            self.loads_convergence_tolerance, self.temperature_convergence_tolerance,
+            self.maximum_warmup_days, self.minimum_warmup_days))
+
     @classmethod
     def from_idf(cls, idf_string):
         """Create a SimulationControl object from an EnergyPlus IDF text string.
@@ -130,7 +244,11 @@ class SimulationControl(object):
             "do_system_sizing": True,
             "do_plant_sizing": True,
             "run_for_sizing_periods": False,
-            "run_for_run_periods": True
+            "run_for_run_periods": True,
+            "loads_convergence_tolerance": 0.04,  # optional
+            "temperature_convergence_tolerance": 0.4,  # optional
+            "maximum_warmup_days": 25,  # optional
+            "minimum_warmup_days": 1  # optional
             }
         """
         assert data['type'] == 'SimulationControl', \
@@ -146,7 +264,11 @@ class SimulationControl(object):
         run_for_run_periods = data['run_for_run_periods'] if \
             'run_for_run_periods' in data else False
         return cls(do_zone_sizing, do_system_sizing, do_plant_sizing,
-                   run_for_sizing_periods, run_for_run_periods)
+                   run_for_sizing_periods, run_for_run_periods,
+                   data.get('loads_convergence_tolerance'),
+                   data.get('temperature_convergence_tolerance'),
+                   data.get('maximum_warmup_days'),
+                   data.get('minimum_warmup_days'))
 
     def to_idf(self):
         """Get an EnergyPlus string representation of the SimulationControl.
@@ -173,7 +295,7 @@ class SimulationControl(object):
 
     def to_dict(self):
         """SimulationControl dictionary representation."""
-        return {
+        base = {
             'type': 'SimulationControl',
             'do_zone_sizing': self.do_zone_sizing,
             'do_system_sizing': self.do_system_sizing,
@@ -181,6 +303,16 @@ class SimulationControl(object):
             'run_for_sizing_periods': self.run_for_sizing_periods,
             'run_for_run_periods': self.run_for_run_periods
         }
+        if self.loads_convergence_tolerance is not None:
+            base['loads_convergence_tolerance'] = self.loads_convergence_tolerance
+        if self.temperature_convergence_tolerance is not None:
+            base['temperature_convergence_tolerance'] = \
+                self.temperature_convergence_tolerance
+        if self.maximum_warmup_days is not None:
+            base['maximum_warmup_days'] = self.maximum_warmup_days
+        if self.minimum_warmup_days is not None:
+            base['minimum_warmup_days'] = self.minimum_warmup_days
+        return base
 
     def duplicate(self):
         """Get a copy of this object."""
@@ -194,12 +326,17 @@ class SimulationControl(object):
         return SimulationControl(
             self.do_zone_sizing, self.do_system_sizing,
             self.do_plant_sizing, self.run_for_sizing_periods,
-            self.run_for_run_periods)
+            self.run_for_run_periods, self.loads_convergence_tolerance,
+            self.temperature_convergence_tolerance, self.maximum_warmup_days,
+            self.minimum_warmup_days)
 
     def __key(self):
         """A tuple based on the object properties, useful for hashing."""
         return (self.do_zone_sizing, self.do_system_sizing, self.do_plant_sizing,
-                self.run_for_sizing_periods, self.run_for_run_periods)
+                self.run_for_sizing_periods, self.run_for_run_periods,
+                self.loads_convergence_tolerance,
+                self.temperature_convergence_tolerance,
+                self.maximum_warmup_days, self.minimum_warmup_days)
 
     def __hash__(self):
         return hash(self.__key())
