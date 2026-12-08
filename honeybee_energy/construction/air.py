@@ -248,15 +248,16 @@ class AirBoundaryConstruction(object):
         return generate_idf_string('ZoneMixing', values, comments)
 
     def to_cross_mixing_idf(self, face, room_identifier):
-        """IDF string for the ZoneMixing of this object.
+        """IDF string for the ZoneCrossMixing of this object.
 
         Args:
             face: A Face object to which this construction is assigned. This
                 Face must have a parent Room.
-            room_identifier: A identifier for the Room to which the Face is adjacent.
+            room_identifier: An identifier for the Zone (or Room) to which the
+                Face is adjacent.
         """
         flow_rate = face.area * self.air_mixing_per_area
-        values = ['{}_CrossMixing'.format(face.identifier), face.parent.identifier,
+        values = ['{}_CrossMixing'.format(face.identifier), face.parent.zone,
                   self.air_mixing_schedule.identifier, 'Flow/Zone',
                   flow_rate, '', '', '', room_identifier]
         comments = ('name', 'zone name', 'schedule name', 'flow method', 'flow rate',

@@ -730,6 +730,9 @@ def model_to_idf(
     if patch_missing_adjacencies:
         model.properties.energy.missing_adjacencies_to_adiabatic()
 
+    # map original room identifiers before resolve_zones can rename rooms to <zone>_Space<i>
+    room_dict = {r.identifier: r for r in model.rooms}
+
     # resolve the properties across zones
     single_zones, zone_dict = model.properties.energy.resolve_zones()
 
@@ -875,13 +878,16 @@ def model_to_idf(
                 try:
                     if face.identifier not in found_ab:
                         adj_face = face.boundary_condition.boundary_condition_object
-                        adj_room = face.boundary_condition.boundary_condition_objects[-1]
-                        try:
-                            model_str.append(
-                                air_constr.to_cross_mixing_idf(face, adj_room))
-                        except AttributeError:  # opaque construction for air boundary
-                            model_str.append(
-                                air_boundary.to_cross_mixing_idf(face, adj_room))
+                        adj_room_id = face.boundary_condition.boundary_condition_objects[-1]
+                        adj_room = room_dict.get(adj_room_id)
+                        adj_zone = adj_room.zone if adj_room is not None else adj_room_id
+                        if adj_zone != room.zone:
+                            try:
+                                model_str.append(
+                                    air_constr.to_cross_mixing_idf(face, adj_zone))
+                            except AttributeError:  # opaque construction for air boundary
+                                model_str.append(
+                                    air_boundary.to_cross_mixing_idf(face, adj_zone))
                         found_ab.append(adj_face)
                 except AttributeError as e:
                     raise ValueError(
