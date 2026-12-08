@@ -1027,6 +1027,28 @@ def test_writer_to_idf_space_vs_zone():
     """
 
 
+def test_model_writer_zone_named_after_room_with_air_boundary():
+    """Test a multi-room zone named after one of its rooms, joined by an air boundary.
+
+    resolve_zones renames such a room (eg. to "Stair_Space0") but the air boundary
+    of the room above still references the original identifier.
+    """
+    lower = Room.from_box('Stair', 3, 3, 3)
+    upper = Room.from_box('Stair_Upper', 3, 3, 3, origin=Point3D(0, 0, 3))
+    lower[-1].type = face_types.air_boundary
+    upper[0].type = face_types.air_boundary
+    lower.zone = upper.zone = 'Stair'
+    model = Model('Stair_Model', [lower, upper])
+    model.solve_adjacency()
+
+    idf_string = model.to_idf()
+    assert 'ZoneCrossMixing' not in idf_string  # same zone, no mixing
+
+    upper.zone = 'Stair_Upper'  # separate zones are still mixed across the boundary
+    idf_string = model.to_idf()
+    assert 'ZoneCrossMixing' in idf_string
+
+
 def test_writer_to_gbxml():
     """Test the Model to.gbxml method."""
     room = Room.from_box('TinyHouseZone', 5, 10, 3)
