@@ -67,3 +67,53 @@ def test_simulation_control_dict_methods():
     new_sim_control = SimulationControl.from_dict(cntrl_dict)
     assert new_sim_control == sim_control
     assert cntrl_dict == new_sim_control.to_dict()
+
+
+def test_simulation_control_warmup_limits():
+    """Test the warmup convergence limits of SimulationControl."""
+    sim_control = SimulationControl()
+    assert sim_control.loads_convergence_tolerance is None
+    assert sim_control.temperature_convergence_tolerance is None
+    assert sim_control.maximum_warmup_days is None
+    assert sim_control.minimum_warmup_days is None
+    assert sim_control.building_fields() == ('', '', '', '')
+
+    sim_control.loads_convergence_tolerance = 0.02
+    sim_control.temperature_convergence_tolerance = 0.2
+    sim_control.maximum_warmup_days = 50
+    sim_control.minimum_warmup_days = 6
+    assert sim_control.building_fields() == (0.02, 0.2, 50, 6)
+
+    with pytest.raises(AssertionError):
+        sim_control.loads_convergence_tolerance = 0
+    with pytest.raises(AssertionError):
+        sim_control.temperature_convergence_tolerance = 0.6
+    with pytest.raises(AssertionError):
+        sim_control.maximum_warmup_days = 0
+    with pytest.raises(AssertionError):
+        sim_control.maximum_warmup_days = 5  # less than the minimum
+    with pytest.raises(AssertionError):
+        sim_control.minimum_warmup_days = 51  # more than the maximum
+    with pytest.raises(AssertionError):
+        SimulationControl(maximum_warmup_days=5, minimum_warmup_days=6)
+
+    sim_control_dup = sim_control.duplicate()
+    assert sim_control == sim_control_dup
+    sim_control_dup.maximum_warmup_days = 25
+    assert sim_control != sim_control_dup
+
+
+def test_simulation_control_warmup_dict_methods():
+    """Test the to/from dict methods with warmup convergence limits."""
+    sim_control = SimulationControl()
+    assert 'maximum_warmup_days' not in sim_control.to_dict()
+
+    sim_control = SimulationControl(
+        loads_convergence_tolerance=0.02, temperature_convergence_tolerance=0.2,
+        maximum_warmup_days=50, minimum_warmup_days=6)
+    sim_dict = sim_control.to_dict()
+    assert sim_dict['loads_convergence_tolerance'] == 0.02
+    assert sim_dict['minimum_warmup_days'] == 6
+    new_sim_control = SimulationControl.from_dict(sim_dict)
+    assert new_sim_control == sim_control
+    assert sim_dict == new_sim_control.to_dict()
