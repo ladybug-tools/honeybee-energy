@@ -348,3 +348,11 @@ def test_furnace_dict_methods(userdatadict):
     new_hvac_sys = ForcedAirFurnace.from_dict(hvac_dict)
     assert new_hvac_sys == hvac_sys
     assert hvac_dict == new_hvac_sys.to_dict()
+
+
+@pytest.mark.parametrize('equipment', ['PSZAC_Chiller_Boiler', 'PSZAC_Chiller_ElectricCoil'])
+def test_psz_chiller(equipment):
+    system = PSZ('Example', equipment_type=equipment)
+    assert PSZ.from_dict(system.to_dict()) == system
+    assert system.duplicate().equipment_type == equipment
+    assert PSZ('Default').equipment_type == 'PSZAC_ElectricBaseboard'
