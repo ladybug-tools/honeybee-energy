@@ -61,6 +61,14 @@ class ForcedAirFurnace(_AllAirBase):
             ventilation should be used on the system, which will vary the amount
             of ventilation air according to the occupancy schedule of the
             Rooms. (Default: False).
+        vent_availability_schedule: An optional On/Off discrete schedule to specify
+            when dampers for outdoor fresh air are closed and system fans are run
+            only for heating/cooling loads (not ventilation). Specifying a schedule
+            that shuts off ventilation during unoccupied hours (a value of 0 in the
+            schedule) will not only reduce heating and cooling load by preventing
+            outdoor air from flowing but will also reduce fan electric energy.
+            If None, the system fans and outdoor air system will be always
+            on. (Default: None).
 
     Properties:
         * identifier
@@ -71,6 +79,7 @@ class ForcedAirFurnace(_AllAirBase):
         * sensible_heat_recovery
         * latent_heat_recovery
         * demand_controlled_ventilation
+        * vent_availability_schedule
         * schedules
         * has_air_loop
         * has_district_heating
@@ -90,10 +99,14 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
 
     _has_air_loop = False
 
-    def __init__(self, identifier, vintage='ASHRAE_2019', equipment_type=None):
+    def __init__(self, identifier, vintage='ASHRAE_2019', equipment_type=None,
+                 vent_availability_schedule=None):
         """Initialize HVACSystem."""
         # initialize base HVAC system properties
-        _AllAirBase.__init__(self, identifier, vintage, equipment_type)
+        _AllAirBase.__init__(
+            self, identifier, vintage, equipment_type,
+            vent_availability_schedule=vent_availability_schedule
+        )
 
     @classmethod
     def from_dict(cls, data):
@@ -114,7 +127,11 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
         """
         assert cls.__name__ in data['type'], \
             'Expected {} dictionary. Got {}.'.format(cls.__name__, data['type'])
-        new_obj = cls(data['identifier'], data['vintage'], data['equipment_type'])
+        vent_avail = cls._get_schedule_from_dict(data['vent_availability_schedule']) if \
+            'vent_availability_schedule' in data and \
+            data['vent_availability_schedule'] is not None else None
+        new_obj = cls(data['identifier'], data['vintage'], data['equipment_type'],
+                      vent_avail)
         if 'display_name' in data and data['display_name'] is not None:
             new_obj.display_name = data['display_name']
         return new_obj
@@ -137,11 +154,24 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
             "identifier": "Classroom1_System",  # identifier for the HVAC
             "display_name": "Standard System",  # name for the HVAC
             "vintage": "ASHRAE_2019",  # text for the vintage of the template
-            "equipment_type": ""  # text for the HVAC equipment type
+            "equipment_type": "",  # text for the HVAC equipment type
+            "vent_availability_schedule": ""  # Schedule id for ventilation availability
             }
         """
-        # this is the same as the from_dict method for as long as there are not schedules
-        return cls.from_dict(data)
+        assert cls.__name__ in data['type'], \
+            'Expected {} dictionary. Got {}.'.format(cls.__name__, data['type'])
+        vent_avail = None
+        if 'vent_availability_schedule' in data and \
+                data['vent_availability_schedule'] is not None:
+            try:
+                vent_avail = schedule_dict[data['vent_availability_schedule']]
+            except KeyError as e:
+                raise ValueError('Failed to find {} in the schedule_dict.'.format(e))
+        new_obj = cls(data['identifier'], data['vintage'], data['equipment_type'],
+                      vent_avail)
+        if 'display_name' in data and data['display_name'] is not None:
+            new_obj.display_name = data['display_name']
+        return new_obj
 
     def to_dict(self, abridged=False):
         """All air system dictionary representation.
@@ -149,8 +179,6 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
         Args:
             abridged: Boolean to note whether the full dictionary describing the
                 object should be returned (False) or just an abridged version (True).
-                This input currently has no effect but may eventually have one if
-                schedule-type properties are exposed on this template.
         """
         base = {'type': self.__class__.__name__}
         base['identifier'] = self.identifier
@@ -158,13 +186,21 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
             base['display_name'] = self.display_name
         base['vintage'] = self.vintage
         base['equipment_type'] = self.equipment_type
+        if self.vent_availability_schedule is not None:
+            base['vent_availability_schedule'] = \
+                self.vent_availability_schedule.identifier if \
+                abridged else self.vent_availability_schedule.to_dict()
         return base
 
     def __copy__(self):
-        new_obj = self.__class__(self.identifier, self.vintage, self.equipment_type)
+        new_obj = self.__class__(
+            self.identifier, self.vintage, self.equipment_type,
+            self._vent_availability_schedule
+        )
         new_obj._display_name = self._display_name
         return new_obj
 
     def __key(self):
         """A tuple based on the object properties, useful for hashing."""
-        return (self._identifier, self._vintage, self._equipment_type)
+        return (self._identifier, self._vintage, self._equipment_type,
+                hash(self._vent_availability_schedule))

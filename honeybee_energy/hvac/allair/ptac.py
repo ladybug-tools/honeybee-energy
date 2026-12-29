@@ -56,6 +56,14 @@ class PTAC(_AllAirBase):
         latent_heat_recovery: A number between 0 and 1 for the effectiveness
             of latent heat recovery within the system. When this is not zero,
             heat recovery is modeled using an ERV connected to the PTAC. (Default: 0).
+        vent_availability_schedule: An optional On/Off discrete schedule to specify
+            when dampers for outdoor fresh air are closed and system fans are run
+            only for heating/cooling loads (not ventilation). Specifying a schedule
+            that shuts off ventilation during unoccupied hours (a value of 0 in the
+            schedule) will not only reduce heating and cooling load by preventing
+            outdoor air from flowing but will also reduce fan electric energy.
+            If None, the system fans and outdoor air system will be always
+            on. (Default: None).
 
     Properties:
         * identifier
@@ -64,6 +72,7 @@ class PTAC(_AllAirBase):
         * equipment_type
         * sensible_heat_recovery
         * latent_heat_recovery
+        * vent_availability_schedule
         * schedules
         * has_air_loop
         * has_district_heating
@@ -96,14 +105,16 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
 
     def __init__(
         self, identifier, vintage='ASHRAE_2019', equipment_type=None,
-        sensible_heat_recovery=0, latent_heat_recovery=0
+        sensible_heat_recovery=0, latent_heat_recovery=0,
+        vent_availability_schedule=None
     ):
         """Initialize HVACSystem."""
         # initialize base HVAC system properties
         _AllAirBase.__init__(
             self, identifier, vintage, equipment_type,
             sensible_heat_recovery=sensible_heat_recovery,
-            latent_heat_recovery=latent_heat_recovery
+            latent_heat_recovery=latent_heat_recovery,
+            vent_availability_schedule=vent_availability_schedule
         )
 
     @classmethod
@@ -125,9 +136,12 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
         """
         assert cls.__name__ in data['type'], \
             'Expected {} dictionary. Got {}.'.format(cls.__name__, data['type'])
+        vent_avail = cls._get_schedule_from_dict(data['vent_availability_schedule']) if \
+            'vent_availability_schedule' in data and \
+            data['vent_availability_schedule'] is not None else None
         _, sensible, latent, _ = cls._properties_from_dict(data)
         new_obj = cls(data['identifier'], data['vintage'], data['equipment_type'],
-                      sensible, latent)
+                      sensible, latent, vent_avail)
         if 'display_name' in data and data['display_name'] is not None:
             new_obj.display_name = data['display_name']
         if 'user_data' in data and data['user_data'] is not None:
@@ -154,11 +168,29 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
             "identifier": "Classroom1_System",  # identifier for the HVAC
             "display_name": "Standard System",  # name for the HVAC
             "vintage": "ASHRAE_2019",  # text for the vintage of the template
-            "equipment_type": ""  # text for the HVAC equipment type
+            "equipment_type": "",  # text for the HVAC equipment type
+            "vent_availability_schedule": ""  # Schedule id for ventilation availability
             }
         """
-        # this is the same as the from_dict method for as long as there are not schedules
-        return cls.from_dict(data)
+        assert cls.__name__ in data['type'], \
+            'Expected {} dictionary. Got {}.'.format(cls.__name__, data['type'])
+        vent_avail = None
+        if 'vent_availability_schedule' in data and \
+                data['vent_availability_schedule'] is not None:
+            try:
+                vent_avail = schedule_dict[data['vent_availability_schedule']]
+            except KeyError as e:
+                raise ValueError('Failed to find {} in the schedule_dict.'.format(e))
+        _, sensible, latent, _ = cls._properties_from_dict(data)
+        new_obj = cls(data['identifier'], data['vintage'], data['equipment_type'],
+                      sensible, latent, vent_avail)
+        if 'display_name' in data and data['display_name'] is not None:
+            new_obj.display_name = data['display_name']
+        if 'user_data' in data and data['user_data'] is not None:
+            new_obj.user_data = data['user_data']
+        if 'properties' in data and data['properties'] is not None:
+            new_obj.properties._load_extension_attr_from_dict(data['properties'])
+        return new_obj
 
     def to_dict(self, abridged=False):
         """All air system dictionary representation.
@@ -166,8 +198,6 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
         Args:
             abridged: Boolean to note whether the full dictionary describing the
                 object should be returned (False) or just an abridged version (True).
-                This input currently has no effect but may eventually have one if
-                schedule-type properties are exposed on this template.
         """
         base = {'type': self.__class__.__name__}
         base['identifier'] = self.identifier
@@ -179,12 +209,17 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
             base['sensible_heat_recovery'] = self.sensible_heat_recovery
         if self.latent_heat_recovery != 0:
             base['latent_heat_recovery'] = self.latent_heat_recovery
+        if self.vent_availability_schedule is not None:
+            base['vent_availability_schedule'] = \
+                self.vent_availability_schedule.identifier if \
+                abridged else self.vent_availability_schedule.to_dict()
         return base
 
     def __copy__(self):
         new_obj = self.__class__(
             self.identifier, self.vintage, self.equipment_type,
-            self._sensible_heat_recovery, self._latent_heat_recovery
+            self._sensible_heat_recovery, self._latent_heat_recovery,
+            self._vent_availability_schedule
         )
         new_obj._display_name = self._display_name
         return new_obj
@@ -192,4 +227,5 @@ technical-resources/standards-and-guidelines/read-only-versions-of-ashrae-standa
     def __key(self):
         """A tuple based on the object properties, useful for hashing."""
         return (self._identifier, self._vintage, self._equipment_type,
-                self._sensible_heat_recovery, self._latent_heat_recovery)
+                self._sensible_heat_recovery, self._latent_heat_recovery,
+                hash(self._vent_availability_schedule))

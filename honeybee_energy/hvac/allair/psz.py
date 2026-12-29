@@ -84,6 +84,14 @@ class PSZ(_AllAirBase):
             ventilation should be used on the system, which will vary the amount
             of ventilation air according to the occupancy schedule of the
             Rooms. (Default: False).
+        vent_availability_schedule: An optional On/Off discrete schedule to specify
+            when dampers for outdoor fresh air are closed and system fans are run
+            only for heating/cooling loads (not ventilation). Specifying a schedule
+            that shuts off ventilation during unoccupied hours (a value of 0 in the
+            schedule) will not only reduce heating and cooling load by preventing
+            outdoor air from flowing but will also reduce fan electric energy.
+            If None, the system fans and outdoor air system will be always
+            on. (Default: None).
 
     Properties:
         * identifier
@@ -94,6 +102,7 @@ class PSZ(_AllAirBase):
         * sensible_heat_recovery
         * latent_heat_recovery
         * demand_controlled_ventilation
+        * vent_availability_schedule
         * schedules
         * has_air_loop
         * has_district_heating
