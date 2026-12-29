@@ -4,6 +4,7 @@ from honeybee_energy.hvac.allair.pvav import PVAV
 from honeybee_energy.hvac.allair.psz import PSZ
 from honeybee_energy.hvac.allair.ptac import PTAC
 from honeybee_energy.hvac.allair.furnace import ForcedAirFurnace
+from honeybee_energy.schedule.ruleset import ScheduleRuleset
 
 from honeybee.model import Model
 from honeybee.room import Room
@@ -348,3 +349,38 @@ def test_furnace_dict_methods(userdatadict):
     new_hvac_sys = ForcedAirFurnace.from_dict(hvac_dict)
     assert new_hvac_sys == hvac_sys
     assert hvac_dict == new_hvac_sys.to_dict()
+
+
+@pytest.mark.parametrize('hvac_cls', [VAV, PVAV, PSZ, PTAC, ForcedAirFurnace])
+def test_allair_vent_availability_schedule(hvac_cls):
+    """Test vent_availability_schedule on all AllAir HVAC classes."""
+    sched = ScheduleRuleset.from_constant_value('Vent_Avail', 1)
+    hvac_sys = hvac_cls('Test System', vent_availability_schedule=sched)
+    assert hvac_sys.vent_availability_schedule == sched
+    assert hvac_sys.schedules == [sched]
+
+    # test duplicate and equality
+    hvac_dup = hvac_sys.duplicate()
+    assert hvac_dup == hvac_sys
+    assert hash(hvac_dup) == hash(hvac_sys)
+    hvac_none = hvac_cls('Test System')
+    assert hvac_none.vent_availability_schedule is None
+    assert hvac_none.schedules == []
+    assert hvac_none != hvac_sys
+
+    # test full dict round-trip
+    hvac_dict = hvac_sys.to_dict()
+    assert hvac_dict['vent_availability_schedule'] == sched.to_dict()
+    assert hvac_cls.from_dict(hvac_dict) == hvac_sys
+
+    # test abridged dict round-trip
+    abridged_dict = hvac_sys.to_dict(abridged=True)
+    assert abridged_dict['vent_availability_schedule'] == sched.identifier
+    sched_dict = {sched.identifier: sched}
+    assert hvac_cls.from_dict_abridged(abridged_dict, sched_dict) == hvac_sys
+    with pytest.raises(ValueError):
+        hvac_cls.from_dict_abridged(abridged_dict, {})
+
+    # test invalid schedule type
+    with pytest.raises(AssertionError):
+        hvac_cls('Bad System', vent_availability_schedule='not_a_schedule')

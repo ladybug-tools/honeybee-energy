@@ -54,6 +54,14 @@ class _AllAirBase(_TemplateSystem):
             ventilation should be used on the system, which will vary the amount
             of ventilation air according to the occupancy schedule of the
             Rooms. (Default: False).
+        vent_availability_schedule: An optional On/Off discrete schedule to specify
+            when dampers for outdoor fresh air are closed and system fans are run
+            only for heating/cooling loads (not ventilation). Specifying a schedule
+            that shuts off ventilation during unoccupied hours (a value of 0 in the
+            schedule) will not only reduce heating and cooling load by preventing
+            outdoor air from flowing but will also reduce fan electric energy.
+            If None, the system fans and outdoor air system will be always
+            on. (Default: None).
 
     Properties:
         * identifier
@@ -64,6 +72,7 @@ class _AllAirBase(_TemplateSystem):
         * sensible_heat_recovery
         * latent_heat_recovery
         * demand_controlled_ventilation
+        * vent_availability_schedule
         * schedules
         * has_air_loop
         * has_district_heating
@@ -73,7 +82,8 @@ class _AllAirBase(_TemplateSystem):
         * properties
     """
     __slots__ = ('_economizer_type', '_sensible_heat_recovery', '_latent_heat_recovery',
-                 '_demand_controlled_ventilation', '_properties')
+                 '_demand_controlled_ventilation', '_vent_availability_schedule',
+                 '_properties')
     ECONOMIZER_TYPES = ('NoEconomizer', 'DifferentialDryBulb', 'DifferentialEnthalpy',
                         'DifferentialDryBulbAndEnthalpy', 'FixedDryBulb',
                         'FixedEnthalpy', 'ElectronicEnthalpy')
@@ -84,7 +94,8 @@ class _AllAirBase(_TemplateSystem):
     def __init__(self, identifier, vintage='ASHRAE_2019', equipment_type=None,
                  economizer_type='NoEconomizer',
                  sensible_heat_recovery=0, latent_heat_recovery=0,
-                 demand_controlled_ventilation=False):
+                 demand_controlled_ventilation=False,
+                 vent_availability_schedule=None):
         """Initialize HVACSystem."""
         # initialize base HVAC system properties
         _TemplateSystem.__init__(self, identifier, vintage, equipment_type)
@@ -94,6 +105,7 @@ class _AllAirBase(_TemplateSystem):
         self.sensible_heat_recovery = sensible_heat_recovery
         self.latent_heat_recovery = latent_heat_recovery
         self.demand_controlled_ventilation = demand_controlled_ventilation
+        self.vent_availability_schedule = vent_availability_schedule
         self._properties = AllAirSystemProperties(self)
 
     @property
@@ -165,6 +177,26 @@ class _AllAirBase(_TemplateSystem):
             self._air_loop_check('demand_controlled_ventilation')
 
     @property
+    def vent_availability_schedule(self):
+        """Get or set an on/off schedule for availability of the ventilation."""
+        return self._vent_availability_schedule
+
+    @vent_availability_schedule.setter
+    def vent_availability_schedule(self, value):
+        if value is not None:
+            self._check_schedule(value, 'vent_availability_schedule')
+            value.lock()   # lock editing in case schedule has multiple references
+        self._vent_availability_schedule = value
+
+    @property
+    def schedules(self):
+        """Get an array of all the schedules associated with the HVAC system."""
+        schedules = []
+        if self._vent_availability_schedule is not None:
+            schedules.append(self._vent_availability_schedule)
+        return schedules
+
+    @property
     def has_air_loop(self):
         """True for most All-Air systems but False for PTAC/PTHP."""
         return self._has_air_loop
@@ -197,16 +229,21 @@ class _AllAirBase(_TemplateSystem):
             "economizer_type": 'DifferentialDryBulb',  # Economizer type
             "sensible_heat_recovery": 0.75,  # Sensible heat recovery effectiveness
             "latent_heat_recovery": 0.7,  # Latent heat recovery effectiveness
-            "demand_controlled_ventilation": False  # Boolean for DCV
+            "demand_controlled_ventilation": False,  # Boolean for DCV
+            "vent_availability_schedule": {},  # Schedule for ventilation availability or None
             "properties": { ... } # AllAirSystemProperties as a dict
             }
         """
         assert cls.__name__ in data['type'], \
             'Expected {} dictionary. Got {}.'.format(cls.__name__, data['type'])
+        # extract the schedule
+        vent_avail = cls._get_schedule_from_dict(data['vent_availability_schedule']) if \
+            'vent_availability_schedule' in data and \
+            data['vent_availability_schedule'] is not None else None
         # extract the key features and properties of the HVAC
         econ, sensible, latent, dcv = cls._properties_from_dict(data)
         new_obj = cls(data['identifier'], data['vintage'], data['equipment_type'],
-                      econ, sensible, latent, dcv)
+                      econ, sensible, latent, dcv, vent_avail)
         if 'display_name' in data and data['display_name'] is not None:
             new_obj.display_name = data['display_name']
         if 'user_data' in data and data['user_data'] is not None:
@@ -237,12 +274,32 @@ class _AllAirBase(_TemplateSystem):
             "economizer_type": 'DifferentialDryBulb',  # Economizer type
             "sensible_heat_recovery": 0.75,  # Sensible heat recovery effectiveness
             "latent_heat_recovery": 0.7,  # Latent heat recovery effectiveness
-            "demand_controlled_ventilation": False  # Boolean for DCV
+            "demand_controlled_ventilation": False,  # Boolean for DCV
+            "vent_availability_schedule": "",  # Schedule id for ventilation availability
             "properties": { ... } # dict of the AllAirSystemProperties
             }
         """
-        # this is the same as the from_dict method for as long as there are not schedules
-        return cls.from_dict(data)
+        assert cls.__name__ in data['type'], \
+            'Expected {} dictionary. Got {}.'.format(cls.__name__, data['type'])
+        # extract the schedule
+        vent_avail = None
+        if 'vent_availability_schedule' in data and \
+                data['vent_availability_schedule'] is not None:
+            try:
+                vent_avail = schedule_dict[data['vent_availability_schedule']]
+            except KeyError as e:
+                raise ValueError('Failed to find {} in the schedule_dict.'.format(e))
+        # extract the key features and properties of the HVAC
+        econ, sensible, latent, dcv = cls._properties_from_dict(data)
+        new_obj = cls(data['identifier'], data['vintage'], data['equipment_type'],
+                      econ, sensible, latent, dcv, vent_avail)
+        if 'display_name' in data and data['display_name'] is not None:
+            new_obj.display_name = data['display_name']
+        if 'user_data' in data and data['user_data'] is not None:
+            new_obj.user_data = data['user_data']
+        if 'properties' in data and data['properties'] is not None:
+            new_obj.properties._load_extension_attr_from_dict(data['properties'])
+        return new_obj
 
     def to_dict(self, abridged=False):
         """All air system dictionary representation.
@@ -250,8 +307,6 @@ class _AllAirBase(_TemplateSystem):
         Args:
             abridged: Boolean to note whether the full dictionary describing the
                 object should be returned (False) or just an abridged version (True).
-                This input currently has no effect but may eventually have one if
-                schedule-type properties are exposed on this template.
         """
         base = {'type': self.__class__.__name__}
         base['identifier'] = self.identifier
@@ -266,6 +321,10 @@ class _AllAirBase(_TemplateSystem):
         if self.latent_heat_recovery != 0:
             base['latent_heat_recovery'] = self.latent_heat_recovery
         base['demand_controlled_ventilation'] = self.demand_controlled_ventilation
+        if self.vent_availability_schedule is not None:
+            base['vent_availability_schedule'] = \
+                self.vent_availability_schedule.identifier if \
+                abridged else self.vent_availability_schedule.to_dict()
         if self._user_data is not None:
             base['user_data'] = self.user_data
         prop_dict = self.properties.to_dict()
@@ -321,7 +380,7 @@ class _AllAirBase(_TemplateSystem):
         new_obj = self.__class__(
             self._identifier, self._vintage, self._equipment_type, self._economizer_type,
             self._sensible_heat_recovery, self._latent_heat_recovery,
-            self._demand_controlled_ventilation)
+            self._demand_controlled_ventilation, self._vent_availability_schedule)
         new_obj._display_name = self._display_name
         new_obj._user_data = None if self._user_data is None else self._user_data.copy()
         new_obj._properties._duplicate_extension_attr(self._properties)
@@ -331,7 +390,8 @@ class _AllAirBase(_TemplateSystem):
         """A tuple based on the object properties, useful for hashing."""
         return (self._identifier, self._vintage, self._equipment_type,
                 self._economizer_type, self._sensible_heat_recovery,
-                self._latent_heat_recovery, self._demand_controlled_ventilation)
+                self._latent_heat_recovery, self._demand_controlled_ventilation,
+                hash(self._vent_availability_schedule))
 
     def __hash__(self):
         return hash(self.__key())
