@@ -13,6 +13,7 @@ from honeybee_energy.construction.dynamic import WindowConstructionDynamic
 from honeybee_energy.construction.shade import ShadeConstruction
 from honeybee_energy.construction.air import AirBoundaryConstruction
 from honeybee_energy.schedule.ruleset import ScheduleRuleset
+from honeybee_energy.units import convert_mass_area_density, UNITS
 
 import pytest
 from .fixtures.userdata_fixtures import userdatadict
@@ -60,6 +61,19 @@ def test_opaque_construction_init(userdatadict):
 
     assert wall_constr.inside_material == constr_dup.inside_material == gypsum
     assert wall_constr.outside_material == constr_dup.outside_material == concrete
+
+
+def test_opaque_construction_mass_area_density_ip():
+    """Test the conversion of OpaqueConstruction mass_area_density to IP units."""
+    concrete = EnergyMaterial('Concrete', 0.2, 2.31, 2322, 832)
+    constr = OpaqueConstruction('Concrete Wall', [concrete])
+    assert constr.mass_area_density == pytest.approx(464.4, rel=1e-3)
+    # 1 lb/ft2 = 0.45359237 kg / 0.09290304 m2 = 4.88243 kg/m2
+    assert convert_mass_area_density(constr.mass_area_density, 'ip') == \
+        pytest.approx(95.117, rel=1e-3)
+    group = UNITS['construction']['mass_area_density']
+    assert eval(group['convert_from_ip'].format(x=1.0)) == \
+        pytest.approx(4.88243, rel=1e-4)
 
 
 def test_opaque_init_from_simple_parameters():

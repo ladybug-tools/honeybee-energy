@@ -293,9 +293,9 @@
             "units_si": "kg/m²",
             "units_ip": "lb/ft²",
             "convert_to_si": "{x}",
-            "convert_to_ip": "{x} * 4.88243",
+            "convert_to_ip": "{x} / 4.88243",
             "convert_from_si": "{x}",
-            "convert_from_ip": "{x} / 4.88243"
+            "convert_from_ip": "{x} * 4.88243"
         },
         "area_heat_capacity": {
             "units_hb": "J/(m²·K)",
