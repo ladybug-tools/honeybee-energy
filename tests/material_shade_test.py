@@ -208,6 +208,17 @@ def test_blind_defaults():
     assert shade_mat.right_opening_multiplier == 0.5
 
 
+def test_blind_duplicate_emissivity_back():
+    """Test that duplicating a blind keeps a back emissivity that differs."""
+    shade_mat = EnergyWindowMaterialBlind('Low-e Back Blind')
+    shade_mat.emissivity_back = 0.2
+    shade_dup = shade_mat.duplicate()
+
+    assert shade_mat.emissivity == shade_dup.emissivity == 0.9
+    assert shade_mat.emissivity_back == shade_dup.emissivity_back == 0.2
+    assert shade_mat == shade_dup
+
+
 def test_blind_invalid():
     """Test EnergyWindowMaterialShade objects with invalid properties."""
     shade_mat = EnergyWindowMaterialBlind('Metallic Blind')

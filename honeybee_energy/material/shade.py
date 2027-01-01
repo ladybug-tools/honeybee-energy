@@ -1350,6 +1350,7 @@ class EnergyWindowMaterialBlind(_EnergyWindowMaterialShadeBase):
         new_m._beam_visible_reflectance_back = self._beam_visible_reflectance_back
         new_m._diffuse_visible_reflectance = self._diffuse_visible_reflectance
         new_m._diffuse_visible_reflectance_back = self._diffuse_visible_reflectance_back
+        new_m._emissivity_back = self._emissivity_back
         new_m._top_opening_multiplier = self._top_opening_multiplier
         new_m._bottom_opening_multiplier = self._bottom_opening_multiplier
         new_m._left_opening_multiplier = self._left_opening_multiplier
